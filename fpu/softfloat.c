@@ -1938,12 +1938,72 @@ static floatx80 floatx80_round_pack_canonical(FloatParts128 *p,
         } else {
             FloatParts64 p64;
 
+            uint8_t rc_flags_before = get_float_exception_flags(s);
+
             p64.sign = p->sign;
             p64.exp = p->exp;
             frac_truncjam(&p64, p);
             parts_uncanon_normal(&p64, s, fmt, false);
             frac = p64.frac;
             exp = p64.exp;
+
+            /*
+             * m68k range control: the selected precision bounds the exponent
+             * too, not just the significand.  Detect it here, where the
+             * precision is still live - both the FPCR PREC setting and the
+             * single- and double-precision instruction forms converge here, and a check
+             * anywhere later cannot see which applied.
+             *
+             * Flags only.  The rounded value is packed with the extended
+             * exponent as before, because that value is already what the
+             * architecture stores; what was missing is the report.
+             */
+            if (get_floatx80_behaviour(s) & floatx80_range_control) {
+                int rc_emax, rc_emin;
+
+                /*
+                 * p->exp is the exponent of the UNROUNDED result, so tininess
+                 * is decided before rounding here - which is what MC68060UM
+                 * 6.4.1 asks for, the intermediate result being what it says
+                 * to check for being too small.
+                 *
+                 * That follows from reading p->exp and not from
+                 * set_float_detect_tininess(): this test never consults that
+                 * setting, and flipping it leaves register rounding unchanged.
+                 * The setting governs the narrowing stores instead - fmove.s
+                 * and fmove.d, where float32/float64 packing decides tininess
+                 * - so m68k reaches the same convention by two independent
+                 * routes.  Worth stating, because the only cases where the two
+                 * conventions disagree - largest subnormal times one-plus-an-
+                 * ulp, tiny before rounding and normal after - are easy to
+                 * attribute to whichever mechanism comes to mind first, and
+                 * the two need separate fixes if either is ever wrong.
+                 */
+                if (get_floatx80_rounding_precision(s) ==
+                    floatx80_precision_s) {
+                    rc_emax = 127;
+                    rc_emin = -126;
+                } else {
+                    rc_emax = 1023;
+                    rc_emin = -1022;
+                }
+                if (p->exp > rc_emax) {
+                    float_raise(float_flag_overflow | float_flag_inexact, s);
+                } else if (p->exp < rc_emin &&
+                           ((get_float_exception_flags(s) & ~rc_flags_before) &
+                            float_flag_inexact)) {
+                    /*
+                     * Tiny AND inexact, as IEEE requires and as the FPSP
+                     * behaves.  The inexactness must come from THIS rounding:
+                     * this path also runs for format conversions, and loading
+                     * an exact double subnormal into a register is not an
+                     * underflow however small the value is.  Without the gate
+                     * every such load raised one, which is worse than the
+                     * missing flag it replaced.
+                     */
+                    float_raise(float_flag_underflow, s);
+                }
+            }
         }
         if (exp != fmt->exp_max) {
             break;

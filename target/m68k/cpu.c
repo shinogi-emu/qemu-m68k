@@ -176,7 +176,8 @@ static void m68k_cpu_reset_hold(Object *obj, ResetType type)
                            floatx80_pseudo_inf_valid |
                            floatx80_pseudo_nan_valid |
                            floatx80_unnormal_valid |
-                           floatx80_pseudo_denormal_valid,
+                           floatx80_pseudo_denormal_valid |
+                           floatx80_range_control,
                            &env->fp_status);
 
     nan = floatx80_default_nan(&env->fp_status);

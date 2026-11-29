@@ -375,6 +375,23 @@ typedef enum __attribute__((__packed__)) {
      * pseudo-denormals.
      */
     floatx80_pseudo_denormal_valid = 16,
+
+    /*
+     * Does the rounding precision narrow the EXPONENT range as well as the
+     * significand?
+     *
+     * x87 precision control is mantissa-only: PC selects 24 or 53 significand
+     * bits and the exponent range stays extended.  m68k calls the same field
+     * "range control" and means more by it - MC68060UM 6.3.2 says the
+     * intermediate exponent is checked against the representable range of the
+     * selected precision, "to ensure correct emulation of a device that only
+     * supports single- or double-precision arithmetic".
+     *
+     * Without this, a result outside single or double range is an ordinary
+     * normal number at extended range, so underflow and overflow are not
+     * merely unreported but unreachable.
+     */
+    floatx80_range_control = 32,
 } FloatX80Behaviour;
 
 /*

@@ -235,7 +235,8 @@ static uint32_t m68k_fpsr_accrue(uint32_t es)
  * IEEE trap could fire on any m68k model and the M68060SP's IEEE entry points
  * were unreachable.
  */
-static void m68k_fp_harvest_exceptions(CPUM68KState *env, uintptr_t ra)
+static void m68k_fp_harvest_exceptions(CPUM68KState *env, FPReg *res,
+                                      uintptr_t ra)
 {
     int host_flags = get_float_exception_flags(&env->fp_status);
     uint32_t es = 0, enabled;
@@ -581,7 +582,7 @@ void HELPER(fcmp)(CPUM68KState *env, FPReg *val0, FPReg *val1)
     float_compare = floatx80_compare_quiet(val1->d, val0->d, &env->fp_status);
     env->fpsr = (env->fpsr & ~FPSR_CC_MASK) | float_comp_to_cc(float_compare);
 
-    m68k_fp_harvest_exceptions(env, GETPC());
+    m68k_fp_harvest_exceptions(env, NULL, GETPC());   /* a compare has no result */
 }
 
 void HELPER(ftst)(CPUM68KState *env, FPReg *val)
@@ -601,7 +602,7 @@ void HELPER(ftst)(CPUM68KState *env, FPReg *val)
     }
     env->fpsr = (env->fpsr & ~FPSR_CC_MASK) | cc;
 
-    m68k_fp_harvest_exceptions(env, GETPC());
+    m68k_fp_harvest_exceptions(env, val, GETPC());
 }
 
 void HELPER(fconst)(CPUM68KState *env, FPReg *val, uint32_t offset)
