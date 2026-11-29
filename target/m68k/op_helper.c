@@ -675,8 +675,9 @@ void HELPER(divsw)(CPUM68KState *env, int destr, int32_t den, int ilen)
     if (den == 0) {
         raise_exception_format2(env, EXCP_DIV0, ilen, GETPC());
     }
-    quot = num / den;
-    rem = num % den;
+    /* 64-bit: INT32_MIN / -1 must overflow, not trap the host. */
+    quot = (int64_t)num / den;
+    rem = (int64_t)num % den;
 
     if (quot != (int16_t)quot) {
         env->cc_v = -1;
@@ -734,6 +735,16 @@ void HELPER(divsl)(CPUM68KState *env, int numr, int regr,
 
     if (den == 0) {
         raise_exception_format2(env, EXCP_DIV0, ilen, GETPC());
+    }
+    if (num == INT32_MIN && den == -1) {
+        /*
+         * The one quotient that does not fit: V set, the
+         * destination unchanged, as for DIVS.L 64/32.  Never
+         * divide it on the host, where it traps.
+         */
+        env->cc_v = -1;
+        env->cc_z = 1;
+        return;
     }
     quot = num / den;
     rem = num % den;
@@ -803,8 +814,14 @@ void HELPER(divsll)(CPUM68KState *env, int numr, int regr,
     if (den == 0) {
         raise_exception_format2(env, EXCP_DIV0, ilen, GETPC());
     }
-    quot = num / den;
-    rem = num % den;
+    if (num == INT64_MIN && den == -1) {
+        /* Overflows below; never divide it on the host. */
+        quot = INT64_MIN;       /* stands for +2^63, which fits nothing */
+        rem = 0;
+    } else {
+        quot = num / den;
+        rem = num % den;
+    }
 
     if (quot != (int32_t)quot) {
         env->cc_v = -1;

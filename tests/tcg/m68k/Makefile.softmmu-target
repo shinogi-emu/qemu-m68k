@@ -8,7 +8,7 @@
 M68K_SYSTEM_SRC = $(SRC_PATH)/tests/tcg/m68k/system
 VPATH += $(M68K_SYSTEM_SRC)
 
-TESTS += stop-mask
+TESTS += stop-mask divs-overflow
 
 # STOP and the interrupt mask: only an interrupt above the mask ends a
 # STOP.  The goldfish RTC raises level 6 on the virt machine.
@@ -21,3 +21,13 @@ run-stop-mask: stop-mask
 		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)
 	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
 		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68060)
+
+# DIVS of the most negative dividend by -1 overflows; it must not trap the
+# host.  m68040 only: the 68060 does not implement the 64/32 form.
+divs-overflow: divs-overflow.S
+	$(CC) $(EXTRA_CFLAGS) -m68040 -nostdlib \
+		-Wl,-m,m68kelf,-e,_start,-Ttext,0x1000,-Tbss,0x9000 $< -o $@
+
+run-divs-overflow: divs-overflow
+	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
+		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)
