@@ -1,0 +1,11 @@
+# -*- Mode: makefile -*-
+#
+# m68k system tests on the virt machine.  Each test is a bare-metal
+# binary at 0x1000 that leaves its verdict in D7 (0 = pass, otherwise the
+# number of the case that failed), puts the completion sentinel $5A5A5A5A
+# in D6 and halts; system/haltcheck.py reads both from the monitor.
+
+M68K_SYSTEM_SRC = $(SRC_PATH)/tests/tcg/m68k/system
+VPATH += $(M68K_SYSTEM_SRC)
+
+TESTS +=
