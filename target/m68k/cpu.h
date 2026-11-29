@@ -443,6 +443,29 @@ typedef enum {
 /* Floating-Point Status Register */
 
 /* Condition Code */
+/*
+ * FPSR exception status byte and the FPCR exception enable byte occupy the
+ * same bit positions, which is what makes trap delivery a single AND: an
+ * enabled exception is one the instruction raised and the program asked for.
+ * The accrued byte below is sticky and never gates a trap.
+ */
+#define FPSR_ES_BSUN     0x00008000
+#define FPSR_ES_SNAN     0x00004000
+#define FPSR_ES_OPERR    0x00002000
+#define FPSR_ES_OVFL     0x00001000
+#define FPSR_ES_UNFL     0x00000800
+#define FPSR_ES_DZ       0x00000400
+#define FPSR_ES_INEX2    0x00000200
+#define FPSR_ES_INEX1    0x00000100
+#define FPSR_ES_MASK     0x0000ff00
+
+#define FPSR_AE_IOP      0x00000080
+#define FPSR_AE_OVFL     0x00000040
+#define FPSR_AE_UNFL     0x00000020
+#define FPSR_AE_DZ       0x00000010
+#define FPSR_AE_INEX     0x00000008
+#define FPSR_AE_MASK     0x000000f8
+
 #define FPSR_CC_MASK  0x0f000000
 #define FPSR_CC_A     0x01000000 /* Not-A-Number */
 #define FPSR_CC_I     0x02000000 /* Infinity */

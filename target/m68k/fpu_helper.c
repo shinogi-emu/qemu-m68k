@@ -187,34 +187,115 @@ static int cpu_m68k_exceptbits_from_host(int host_bits)
 }
 
 /* Convert cpu_m68k exception flags to target form.  */
-static int cpu_m68k_exceptbits_to_host(int target_bits)
-{
-    int host_bits = 0;
-
-    if (target_bits & 0x80) {
-        host_bits |= float_flag_invalid;
-    }
-    if (target_bits & 0x40) {
-        host_bits |= float_flag_overflow;
-    }
-    if (target_bits & 0x20) {
-        host_bits |= float_flag_underflow;
-    }
-    if (target_bits & 0x10) {
-        host_bits |= float_flag_divbyzero;
-    }
-    if (target_bits & 0x08) {
-        host_bits |= float_flag_inexact;
-    }
-    return host_bits;
-}
-
+/*
+ * The exception status byte says what the LAST instruction raised; the
+ * accrued byte accumulates until software clears it.  Both are kept in
+ * env->fpsr, because the harvest below clears the softfloat flags after each
+ * instruction and they can no longer stand in for the sticky state.  Flags
+ * still present here belong to an operation that has not been harvested yet -
+ * an fmove to memory, say - so they are folded into the accrued byte on read.
+ */
 uint32_t cpu_m68k_get_fpsr(CPUM68KState *env)
 {
     int host_flags = get_float_exception_flags(&env->fp_status);
-    int target_flags = cpu_m68k_exceptbits_from_host(host_flags);
-    int except = (env->fpsr & ~(0xf8)) | target_flags;
-    return except;
+
+    return env->fpsr | cpu_m68k_exceptbits_from_host(host_flags);
+}
+
+/*
+ * Exception status to accrued, per the M68000 family FPU: the three invalid
+ * kinds land in one accrued bit, and overflow accrues inexact because an
+ * overflowed result is inexact by construction.
+ */
+static uint32_t m68k_fpsr_accrue(uint32_t es)
+{
+    uint32_t ae = 0;
+
+    if (es & (FPSR_ES_BSUN | FPSR_ES_SNAN | FPSR_ES_OPERR)) {
+        ae |= FPSR_AE_IOP;
+    }
+    if (es & FPSR_ES_OVFL) {
+        ae |= FPSR_AE_OVFL;
+    }
+    if (es & FPSR_ES_UNFL) {
+        ae |= FPSR_AE_UNFL;
+    }
+    if (es & FPSR_ES_DZ) {
+        ae |= FPSR_AE_DZ;
+    }
+    if (es & (FPSR_ES_INEX1 | FPSR_ES_INEX2 | FPSR_ES_OVFL)) {
+        ae |= FPSR_AE_INEX;
+    }
+    return ae;
+}
+
+/*
+ * Called at the end of every floating-point data operation.  Until this
+ * existed the exception status byte was never written at all, so no enabled
+ * IEEE trap could fire on any m68k model and the M68060SP's IEEE entry points
+ * were unreachable.
+ */
+static void m68k_fp_harvest_exceptions(CPUM68KState *env, uintptr_t ra)
+{
+    int host_flags = get_float_exception_flags(&env->fp_status);
+    uint32_t es = 0, enabled;
+
+    set_float_exception_flags(0, &env->fp_status);
+
+    if (host_flags & float_flag_invalid_snan) {
+        es |= FPSR_ES_SNAN;
+    } else if (host_flags & float_flag_invalid) {
+        es |= FPSR_ES_OPERR;
+    }
+    if (host_flags & float_flag_overflow) {
+        es |= FPSR_ES_OVFL;
+    }
+    if (host_flags & (float_flag_underflow |
+                      float_flag_output_denormal_flushed)) {
+        es |= FPSR_ES_UNFL;
+    }
+    if (host_flags & float_flag_divbyzero) {
+        es |= FPSR_ES_DZ;
+    }
+    if (host_flags & float_flag_inexact) {
+        es |= FPSR_ES_INEX2;
+    }
+
+    env->fpsr = (env->fpsr & ~FPSR_ES_MASK) | es | m68k_fpsr_accrue(es);
+
+    /*
+     * Highest priority enabled exception wins, so a signalling NaN that also
+     * set inexact is reported as SNAN.  The order is not a judgement about
+     * severity: MC68060UM section 6, "The following eight user floating-point
+     * arithmetic exceptions are listed in order of priority", gives exactly
+     * BSUN, SNAN, OPERR, OVFL, UNFL, DZ, INEX2, INEX1.
+     */
+    enabled = es & env->fpcr & FPSR_ES_MASK;
+    if (enabled) {
+        static const struct {
+            uint32_t bit;
+            int vector;
+        } order[] = {
+            { FPSR_ES_BSUN,  EXCP_FP_BSUN },
+            { FPSR_ES_SNAN,  EXCP_FP_SNAN },
+            { FPSR_ES_OPERR, EXCP_FP_OPERR },
+            { FPSR_ES_OVFL,  EXCP_FP_OVFL },
+            { FPSR_ES_UNFL,  EXCP_FP_UNFL },
+            { FPSR_ES_DZ,    EXCP_FP_DZ },
+            { FPSR_ES_INEX2, EXCP_FP_INEX },
+            { FPSR_ES_INEX1, EXCP_FP_INEX },
+        };
+        int i;
+
+        for (i = 0; i < ARRAY_SIZE(order); i++) {
+            if (enabled & order[i].bit) {
+                CPUState *cs = env_cpu(env);
+
+                cs->exception_index = order[i].vector;
+                cpu_loop_exit_restore(cs, ra);
+            }
+        }
+    }
 }
 
 uint32_t HELPER(get_fpsr)(CPUM68KState *env)
@@ -222,12 +303,16 @@ uint32_t HELPER(get_fpsr)(CPUM68KState *env)
     return cpu_m68k_get_fpsr(env);
 }
 
+/*
+ * Writing FPSR defines the whole exception state, so clear the softfloat
+ * flags rather than seeding them from the accrued byte: leaving them set
+ * would let a value written here be harvested as though the NEXT instruction
+ * had raised it, and deliver a trap for arithmetic that never happened.
+ */
 void cpu_m68k_set_fpsr(CPUM68KState *env, uint32_t val)
 {
     env->fpsr = val;
-
-    int host_flags = cpu_m68k_exceptbits_to_host((int) env->fpsr);
-    set_float_exception_flags(host_flags, &env->fp_status);
+    set_float_exception_flags(0, &env->fp_status);
 }
 
 void HELPER(set_fpsr)(CPUM68KState *env, uint32_t val)
@@ -460,6 +545,8 @@ void HELPER(ftst)(CPUM68KState *env, FPReg *val)
         cc |= FPSR_CC_Z;
     }
     env->fpsr = (env->fpsr & ~FPSR_CC_MASK) | cc;
+
+    m68k_fp_harvest_exceptions(env, GETPC());
 }
 
 void HELPER(fconst)(CPUM68KState *env, FPReg *val, uint32_t offset)

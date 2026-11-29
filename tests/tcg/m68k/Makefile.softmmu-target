@@ -8,7 +8,7 @@
 M68K_SYSTEM_SRC = $(SRC_PATH)/tests/tcg/m68k/system
 VPATH += $(M68K_SYSTEM_SRC)
 
-TESTS += stop-mask divs-overflow
+TESTS += stop-mask divs-overflow fpsr-trap fpsr-layout fp-aexc
 
 # STOP and the interrupt mask: only an interrupt above the mask ends a
 # STOP.  The goldfish RTC raises level 6 on the virt machine.
@@ -29,5 +29,40 @@ divs-overflow: divs-overflow.S
 		-Wl,-m,m68kelf,-e,_start,-Ttext,0x1000,-Tbss,0x9000 $< -o $@
 
 run-divs-overflow: divs-overflow
+	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
+		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)
+
+# IEEE exception traps and the FPSR exception status byte.  Prints P.
+fpsr-trap: fpsr-trap.S
+	$(CC) $(EXTRA_CFLAGS) -m68040 -nostdlib \
+		-Wl,-m,m68kelf,-e,_start,-Ttext,0x1000,-Tbss,0x9000 $< -o $@
+
+run-fpsr-trap: fpsr-trap
+	$(call run-test,$<,rm -f $<.out && \
+		$(QEMU) -M virt -cpu m68040 -m 16 -kernel $< \
+		-monitor none -display none -serial file:$<.out -no-reboot)
+	$(call quiet-command,test "$$(cat $<.out)" = P,TEST,$< on m68040)
+	$(call run-test,$<,rm -f $<.out && \
+		$(QEMU) -M virt -cpu m68060 -m 16 -kernel $< \
+		-monitor none -display none -serial file:$<.out -no-reboot)
+	$(call quiet-command,test "$$(cat $<.out)" = P,TEST,$< on m68060)
+
+# The FPSR field layout: condition codes, quotient, EXC and AEXC bits.
+fpsr-layout: fpsr-layout.S
+	$(CC) $(EXTRA_CFLAGS) -m68040 -nostdlib \
+		-Wl,-m,m68kelf,-e,_start,-Ttext,0x1000,-Tbss,0x9000 $< -o $@
+
+run-fpsr-layout: fpsr-layout
+	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
+		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)
+	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
+		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68060)
+
+# EXC to AEXC accrual, per exception type.
+fp-aexc: fp-aexc.S
+	$(CC) $(EXTRA_CFLAGS) -m68040 -nostdlib \
+		-Wl,-m,m68kelf,-e,_start,-Ttext,0x1000,-Tbss,0x9000 $< -o $@
+
+run-fp-aexc: fp-aexc
 	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
 		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)
