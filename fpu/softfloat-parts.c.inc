@@ -256,6 +256,28 @@ static void partsN(canonicalize)(FloatPartsN *p, float_status *status,
         }
     }
 
+    if (unlikely(fmt->has_explicit_bit) &&
+        unlikely(!(p->frac_hi & DECOMPOSED_IMPLICIT_BIT))) {
+        /*
+         * An unnormal: a non-zero exponent with the explicit integer bit
+         * clear, which m68k accepts as a valid encoding worth its stated
+         * value.  Forcing the bit on below would read 0.5 as 1.5, so
+         * normalize instead and pay for it in the exponent.  A significand of
+         * zero here is a pseudo-zero, whose value is zero however large the
+         * exponent field.
+         */
+        int shift;
+
+        if (frac_eqz(p)) {
+            p->cls = float_class_zero;
+            return;
+        }
+        shift = frac_normalize(p);
+        p->cls = float_class_normal;
+        p->exp -= fmt->exp_bias + shift;
+        return;
+    }
+
     p->cls = float_class_normal;
     p->exp -= fmt->exp_bias;
     frac_shl(p, fmt->frac_shift);
@@ -416,9 +438,25 @@ static void partsN(uncanon_normal)(FloatPartsN *p, float_status *s,
         exp = 0;
         frac_clear(p);
     } else {
-        bool is_tiny = s->tininess_before_rounding || exp < 0;
         bool has_pseudo_denormals = fmt->has_explicit_bit &&
             (s->floatx80_behaviour & floatx80_pseudo_denormal_valid);
+        /*
+         * M68000PRM's extended-precision table puts biased exponent 0 with the
+         * explicit integer bit SET in the NORMALIZED range - denormalized
+         * requires that bit clear - so the smallest normalized extended value
+         * is 2^-16383, a binade below the smallest one the other formats can
+         * name.  PRM 3.6.1 raises UNFL when the intermediate is "too small to
+         * be represented as a normalized number in the selected precision",
+         * and everything in that binade is representable as one.
+         *
+         * Treating exponent 0 as tiny therefore raised underflow across the
+         * whole pseudo-denormal range, where the value is normalized and
+         * nothing is owed.  The formats without an explicit integer bit have
+         * no such binade and keep the ordinary rule.
+         */
+        bool is_tiny = exp < 0 ||
+            (!has_pseudo_denormals && s->tininess_before_rounding);
+        bool carried_out = false;
 
         if (!is_tiny) {
             FloatPartsN discard;
@@ -452,11 +490,27 @@ static void partsN(uncanon_normal)(FloatPartsN *p, float_status *s,
                 break;
             }
             flags |= float_flag_inexact;
-            frac_addi(p, p, inc);
+            if (frac_addi(p, p, inc)) {
+                /*
+                 * Carry out of the significand.  Reachable only with
+                 * pseudo-denormals, where the shrjam above is by zero and so
+                 * leaves the integer bit occupied: rounding 1.11...1 up to 2.0
+                 * then overflows the 64-bit field to zero.  Every other format
+                 * shifts first, so its top bit is clear and cannot carry out.
+                 *
+                 * The value is the smallest normal, not zero.  Put the integer
+                 * bit back and let the exponent carry with it, exactly as the
+                 * rebias path above does.
+                 */
+                frac_shr(p, 1);
+                p->frac_hi |= DECOMPOSED_IMPLICIT_BIT;
+                carried_out = true;
+            }
             p->frac_lo &= ~round_mask;
         }
 
-        exp = (p->frac_hi & DECOMPOSED_IMPLICIT_BIT) && !has_pseudo_denormals;
+        exp = carried_out ||
+              ((p->frac_hi & DECOMPOSED_IMPLICIT_BIT) && !has_pseudo_denormals);
         frac_shr(p, frac_shift);
 
         if (is_tiny) {

@@ -140,6 +140,17 @@ static void m68k_cpu_reset_hold(Object *obj, ResetType type)
      * a nonsignaling NaN. The operation then continues as described in the
      * preceding paragraph for nonsignaling NaNs.
      */
+    /*
+     * M68000PRM 3.6.2: "If both operands are nonsignaling NANs, then the
+     * destination operand nonsignaling NAN is returned as the result."  An
+     * SNaN operand is quietened first and then follows the same rule, so the
+     * destination wins whatever the pair, and no SNaN preference applies.
+     *
+     * This rule prefers operand A, so every dyadic helper must pass the
+     * destination there.  The non-commutative ones have to anyway, to compute
+     * dest - src rather than src - dest; the commutative ones are free to pass
+     * either order and must not take advantage of it.
+     */
     set_float_2nan_prop_rule(float_2nan_prop_ab, &env->fp_status);
     /* Default NaN: sign bit clear, all frac bits set */
     set_float_default_nan_pattern(0b01111111, &env->fp_status);

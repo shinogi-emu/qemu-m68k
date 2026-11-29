@@ -402,22 +402,31 @@ void HELPER(fdneg)(CPUM68KState *env, FPReg *res, FPReg *val)
     PREC_END();
 }
 
+/*
+ * The dyadic helpers all take the source operand as val0 and the destination
+ * as val1.  Softfloat is handed the destination first throughout, including
+ * in the operations that commute and where the order makes no difference to
+ * the value: the two-NaN rule returns operand A, so passing the source there
+ * would return the source NaN where M68000PRM 3.6.2 requires the
+ * destination's.  The subtracting and dividing forms need that order anyway,
+ * to compute dest - src rather than src - dest.
+ */
 void HELPER(fadd)(CPUM68KState *env, FPReg *res, FPReg *val0, FPReg *val1)
 {
-    res->d = floatx80_add(val0->d, val1->d, &env->fp_status);
+    res->d = floatx80_add(val1->d, val0->d, &env->fp_status);
 }
 
 void HELPER(fsadd)(CPUM68KState *env, FPReg *res, FPReg *val0, FPReg *val1)
 {
     PREC_BEGIN(floatx80_precision_s);
-    res->d = floatx80_add(val0->d, val1->d, &env->fp_status);
+    res->d = floatx80_add(val1->d, val0->d, &env->fp_status);
     PREC_END();
 }
 
 void HELPER(fdadd)(CPUM68KState *env, FPReg *res, FPReg *val0, FPReg *val1)
 {
     PREC_BEGIN(floatx80_precision_d);
-    res->d = floatx80_add(val0->d, val1->d, &env->fp_status);
+    res->d = floatx80_add(val1->d, val0->d, &env->fp_status);
     PREC_END();
 }
 
@@ -442,20 +451,20 @@ void HELPER(fdsub)(CPUM68KState *env, FPReg *res, FPReg *val0, FPReg *val1)
 
 void HELPER(fmul)(CPUM68KState *env, FPReg *res, FPReg *val0, FPReg *val1)
 {
-    res->d = floatx80_mul(val0->d, val1->d, &env->fp_status);
+    res->d = floatx80_mul(val1->d, val0->d, &env->fp_status);
 }
 
 void HELPER(fsmul)(CPUM68KState *env, FPReg *res, FPReg *val0, FPReg *val1)
 {
     PREC_BEGIN(floatx80_precision_s);
-    res->d = floatx80_mul(val0->d, val1->d, &env->fp_status);
+    res->d = floatx80_mul(val1->d, val0->d, &env->fp_status);
     PREC_END();
 }
 
 void HELPER(fdmul)(CPUM68KState *env, FPReg *res, FPReg *val0, FPReg *val1)
 {
     PREC_BEGIN(floatx80_precision_d);
-    res->d = floatx80_mul(val0->d, val1->d, &env->fp_status);
+    res->d = floatx80_mul(val1->d, val0->d, &env->fp_status);
     PREC_END();
 }
 
@@ -466,8 +475,8 @@ void HELPER(fsglmul)(CPUM68KState *env, FPReg *res, FPReg *val0, FPReg *val1)
 
     PREC_BEGIN(floatx80_precision_s);
     set_float_rounding_mode(float_round_to_zero, &env->fp_status);
-    a = floatx80_round(val0->d, &env->fp_status);
-    b = floatx80_round(val1->d, &env->fp_status);
+    a = floatx80_round(val1->d, &env->fp_status);
+    b = floatx80_round(val0->d, &env->fp_status);
     set_float_rounding_mode(rounding_mode, &env->fp_status);
     res->d = floatx80_mul(a, b, &env->fp_status);
     PREC_END();
