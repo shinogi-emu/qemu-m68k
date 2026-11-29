@@ -525,8 +525,23 @@ void HELPER(fcmp)(CPUM68KState *env, FPReg *val0, FPReg *val1)
 {
     FloatRelation float_compare;
 
-    float_compare = floatx80_compare(val1->d, val0->d, &env->fp_status);
+    /*
+     * Quiet compare: on m68k an unordered comparison is not itself an
+     * exception.  FCMP reports it through FPCC's NAN bit, and the trap comes
+     * later from a conditional instruction that asked for an IEEE-nonaware
+     * predicate - M68000PRM section 3.6 says the BSUN bit is not set when the
+     * unordered condition occurs under an IEEE-aware test, and Table 3-23
+     * lists BSUN per predicate rather than per compare.  The signalling
+     * variant raised INVALID here for a quiet NaN, which no m68k does.
+     *
+     * A signalling NaN still raises, which is why the harvest below matters:
+     * FCMP returns to the caller without passing through the ftst epilogue,
+     * so nothing else would ever write its exception status byte.
+     */
+    float_compare = floatx80_compare_quiet(val1->d, val0->d, &env->fp_status);
     env->fpsr = (env->fpsr & ~FPSR_CC_MASK) | float_comp_to_cc(float_compare);
+
+    m68k_fp_harvest_exceptions(env, GETPC());
 }
 
 void HELPER(ftst)(CPUM68KState *env, FPReg *val)
