@@ -521,6 +521,46 @@ static int float_comp_to_cc(FloatRelation float_compare)
     }
 }
 
+/*
+ * Branch/Set on Unordered.
+ *
+ * An unordered comparison is not an exception when it happens - FCMP only
+ * reports it in FPCC's NAN bit.  The exception belongs to the conditional
+ * instruction that then asks a question the unordered result cannot answer,
+ * and only for the predicates that are not IEEE-aware.
+ *
+ * M68000PRM Table 3-23 gives the BSUN column per predicate, and the split is
+ * exactly the top bit of the 5-bit predicate field: the IEEE-aware tests and
+ * the always-true/false pair occupy 0x00-0x0F and never set BSUN, while the
+ * IEEE-nonaware and signalling tests occupy 0x10-0x1F and always do.  The
+ * translator already pairs them that way, case 2 with case 18 and so on.
+ *
+ * This matters for ordinary compiled code rather than only for exotic
+ * software: GCC emits fsge, fsgt and fslt for C's <=, < and >, which are
+ * 0x13, 0x12 and 0x14 - all BSUN-bearing.  Only == and != escape, as fseq at
+ * 0x01, which is why IEEE exempts exactly those two comparisons.
+ */
+void HELPER(bsun)(CPUM68KState *env)
+{
+    if (!(env->fpsr & FPSR_CC_A)) {
+        return;                         /* the result was ordered */
+    }
+
+    env->fpsr |= FPSR_ES_BSUN | FPSR_AE_IOP;
+
+    if (env->fpcr & FPSR_ES_BSUN) {
+        CPUState *cs = env_cpu(env);
+
+        /*
+         * Pre-instruction: the exception is taken before the conditional
+         * executes, so the stacked PC must address the instruction itself
+         * rather than the one after it.
+         */
+        cs->exception_index = EXCP_FP_BSUN;
+        cpu_loop_exit_restore(cs, GETPC());
+    }
+}
+
 void HELPER(fcmp)(CPUM68KState *env, FPReg *val0, FPReg *val1)
 {
     FloatRelation float_compare;

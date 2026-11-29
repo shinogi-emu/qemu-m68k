@@ -6,11 +6,16 @@
  * text extraction mangles - which is why this test exists rather than a
  * reading of the manual.  Transcribed from the figure:
  *
- *     new IOP  = IOP  OR (SNAN OR OPERR)
+ *     new IOP  = IOP  OR (BSUN OR SNAN OR OPERR)
  *     new OVFL = OVFL OR (OVFL)
  *     new UNFL = UNFL OR (UNFL AND INEX2)
  *     new DZ   = DZ   OR (DZ)
  *     new INEX = INEX OR (INEX1 OR INEX2 OR OVFL)
+ *
+ * BSUN is in that first equation and reaches it by a different road than the
+ * other two: it comes from a conditional instruction's predicate rather than
+ * from arithmetic, so an implementation may well wire it separately, and a
+ * transfer that works for SNAN and OPERR proves nothing about it.
  *
  * Two of those are worth stating aloud.  UNFL accrues only when the result was
  * also inexact, so a tiny EXACT result sets the exception byte and leaves the
@@ -41,6 +46,7 @@
  */
 
         /* FPSR exception byte */
+        .equ    EXC_BSUN,  0x8000
         .equ    EXC_SNAN,  0x4000
         .equ    EXC_OPERR, 0x2000
         .equ    EXC_OVFL,  0x1000
@@ -139,6 +145,22 @@ _start:
         bsr     verify
         bne     halt
 
+        /*
+         * BSUN -> IOP.  The FPSR is cleared BEFORE the compare, not after:
+         * FPCC lives in the same register, so clearing it afterwards would
+         * discard the unordered condition the predicate has to see.  FSGE is
+         * what GCC emits for a <= b, and is not IEEE-aware, so Table 3-23 has
+         * it raise BSUN on unordered.
+         */
+        moveq   #9,%d7
+        fmove.l #0,%fpsr
+        fmove.x one,%fp0
+        fcmp.x  qnan,%fp0
+        fsge    %d1
+        fmove.l %fpsr,%d3
+        bsr     verify
+        bne     halt
+
         moveq   #0,%d7
 halt:
         move.l  #0x5A5A5A5A,%d6         /* completion sentinel */
@@ -153,8 +175,8 @@ verify:
         move.l  %d3,%d0
         moveq   #0,%d1                  /* the accrued byte being built */
 
-        move.l  %d0,%d2                 /* IOP = SNAN OR OPERR */
-        andi.l  #EXC_SNAN+EXC_OPERR,%d2
+        move.l  %d0,%d2                 /* IOP = BSUN OR SNAN OR OPERR */
+        andi.l  #EXC_BSUN+EXC_SNAN+EXC_OPERR,%d2
         beq     1f
         ori.l   #AE_IOP,%d1
 1:
@@ -193,6 +215,7 @@ big:        .long   0x7ffe0000,0xffffffff,0xffffffff
 
 /* Mantissa MSB-minus-one clear makes it signalling, per PRM 1.6.5. */
 snan:       .long   0x7fff0000,0xa0000000,0x00000000
+qnan:       .long   0x7fff0000,0xc0000000,0x00000000
 
 /* Product is tiny and inexact: more significant bits than the format keeps. */
 tiny_a:     .long   0x00010000,0x80000000,0x00000001

@@ -8,7 +8,7 @@
 M68K_SYSTEM_SRC = $(SRC_PATH)/tests/tcg/m68k/system
 VPATH += $(M68K_SYSTEM_SRC)
 
-TESTS += stop-mask divs-overflow fpsr-trap fpsr-layout fp-aexc fcmp-nan
+TESTS += stop-mask divs-overflow fpsr-trap fpsr-layout fp-aexc fcmp-nan fp-bsun
 
 # STOP and the interrupt mask: only an interrupt above the mask ends a
 # STOP.  The goldfish RTC raises level 6 on the virt machine.
@@ -77,3 +77,12 @@ run-fcmp-nan: fcmp-nan
 		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)
 	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
 		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68060)
+
+# BSUN: an IEEE-nonaware conditional on an unordered result raises it.
+fp-bsun: fp-bsun.S
+	$(CC) $(EXTRA_CFLAGS) -m68040 -nostdlib \
+		-Wl,-m,m68kelf,-e,_start,-Ttext,0x1000,-Tbss,0x9000 $< -o $@
+
+run-fp-bsun: fp-bsun
+	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
+		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)

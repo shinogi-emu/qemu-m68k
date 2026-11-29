@@ -5418,7 +5418,16 @@ static void gen_fcc_cond(DisasCompare *c, DisasContext *s, int cond)
     TCGv fpsr;
     int imm = 0;
 
-    /* TODO: Raise BSUN exception.  */
+    /*
+     * Predicates 0x10-0x1F are the IEEE-nonaware and signalling tests, and
+     * every one of them sets BSUN on an unordered result - M68000PRM
+     * Table 3-23.  The aware tests below 0x10 never do, which is the whole
+     * point of their existing.  The switch below already pairs them that way,
+     * case 2 with case 18 and so on.
+     */
+    if (cond & 16) {
+        gen_helper_bsun(tcg_env);
+    }
     fpsr = tcg_temp_new();
     gen_load_fcr(s, fpsr, M68K_FPSR);
     c->v1 = fpsr;
