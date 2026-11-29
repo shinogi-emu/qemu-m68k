@@ -78,9 +78,17 @@ static void m68k_restore_state_to_opc(CPUState *cs,
 }
 
 #ifndef CONFIG_USER_ONLY
+/*
+ * Only an interrupt the SR mask lets through ends a STOP, the same test
+ * m68k_cpu_exec_interrupt makes; a masked pending interrupt leaves the
+ * CPU stopped (MC68060UM STOP).
+ */
 static bool m68k_cpu_has_work(CPUState *cs)
 {
-    return cpu_test_interrupt(cs, CPU_INTERRUPT_HARD);
+    CPUM68KState *env = cpu_env(cs);
+
+    return cpu_test_interrupt(cs, CPU_INTERRUPT_HARD) &&
+           ((env->sr & SR_I) >> SR_I_SHIFT) < env->pending_level;
 }
 #endif /* !CONFIG_USER_ONLY */
 
