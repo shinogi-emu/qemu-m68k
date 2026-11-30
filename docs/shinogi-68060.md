@@ -110,3 +110,30 @@ measurably as a result.
   Timing measured under emulation is not a hardware result.
 - **Rebasing touches `translate.c`,** which is churn-prone upstream.
   Expect the instruction-behaviour commit to need the most attention.
+
+## The `m68k-040-060-fixes` branch
+
+This branch is `shinogi-060` plus fixes to the stock 68040 and 68060
+models, each with a bare-metal system test under `tests/tcg/m68k/system`
+that `make check-tcg` runs on the virt machine:
+
+| fix | test |
+|---|---|
+| a masked interrupt does not end STOP | `stop-mask` |
+| DIVS quotient overflow never traps the host | `divs-overflow` |
+| the FPSR exception status byte and IEEE trap delivery | `fpsr-trap`, `fpsr-layout`, `fp-aexc` |
+| FCMP and quiet or signalling NaNs | `fcmp-nan` |
+| BSUN | `fp-bsun` |
+| FPCR range control | `fp-range-control` |
+| unnormals, two-NaN direction, the tiny-product carry | `fp-encodings` |
+
+### Known issue: the 68060 FP exception frame loses its operand
+
+FRESTORE of a 68060 exception frame (format `$E0`) is accepted, but the
+exception operand in its second and third long words is discarded, so the
+next FSAVE does not give it back. MC68060UM 6.7 requires it to: "This
+exception operand retains its value when FRESTOREd as an EXCP frame into
+the processor and then FSAVEd at a later time." Software that saves and
+restores the FPU state around a pending floating-point exception, a
+context switch inside the 060 software package's handling for example,
+loses the operand. It is not fixed on this branch.
