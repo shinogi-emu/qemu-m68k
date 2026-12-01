@@ -127,6 +127,7 @@ that `make check-tcg` runs on the virt machine:
 | FPCR range control | `fp-range-control` |
 | unnormals, two-NaN direction, the tiny-product carry | `fp-encodings` |
 | memory shifts: the type from bits 10-9, and V from ASL | `shift-mem` |
+| PACK and UNPK | `pack-unpk` |
 
 ### Known issue: the 68060 FP exception frame loses its operand
 

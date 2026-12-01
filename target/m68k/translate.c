@@ -1801,6 +1801,80 @@ DISAS_INSN(sbcd_mem)
     bcd_flags(dest);
 }
 
+/*
+ * PACK and UNPK (MC68020 and later), 1000 yyy 1 0100/1000 m xxx plus an
+ * adjustment word.  M68000PRM: PACK adds the adjustment to a 16-bit
+ * source and packs bits 11-8 and 3-0 of the sum into a byte; UNPK spreads
+ * a byte's two nibbles into bits 11-8 and 3-0 of a word and adds the
+ * adjustment.  Neither changes the CCR.  With m (bit 3) clear the operands
+ * are Dx and Dy; with it set they are bytes through -(Ax) and -(Ay), a
+ * word's low byte first, at the higher address.
+ */
+DISAS_INSN(pack)
+{
+    uint16_t adj = read_im16(env, s);
+    TCGv src, sum, dest;
+
+    if (insn & 8) {
+        TCGv lo, hi;
+
+        lo = gen_ea_mode(env, s, 4, REG(insn, 0), OS_BYTE, NULL_QREG, NULL,
+                         EA_LOADU, IS_USER(s));
+        hi = gen_ea_mode(env, s, 4, REG(insn, 0), OS_BYTE, NULL_QREG, NULL,
+                         EA_LOADU, IS_USER(s));
+        src = tcg_temp_new();
+        tcg_gen_deposit_tl(src, lo, hi, 8, 8);
+    } else {
+        src = DREG(insn, 0);
+    }
+
+    sum = tcg_temp_new();
+    dest = tcg_temp_new();
+    tcg_gen_addi_tl(sum, src, adj);
+    tcg_gen_shri_tl(dest, sum, 4);
+    tcg_gen_andi_tl(dest, dest, 0xf0);
+    tcg_gen_andi_tl(sum, sum, 0x0f);
+    tcg_gen_or_tl(dest, dest, sum);
+
+    if (insn & 8) {
+        gen_ea_mode(env, s, 4, REG(insn, 9), OS_BYTE, dest, NULL,
+                    EA_STORE, IS_USER(s));
+    } else {
+        gen_partset_reg(OS_BYTE, DREG(insn, 9), dest);
+    }
+}
+
+DISAS_INSN(unpk)
+{
+    uint16_t adj = read_im16(env, s);
+    TCGv src, hi, dest;
+
+    if (insn & 8) {
+        src = gen_ea_mode(env, s, 4, REG(insn, 0), OS_BYTE, NULL_QREG, NULL,
+                          EA_LOADU, IS_USER(s));
+    } else {
+        src = DREG(insn, 0);
+    }
+
+    hi = tcg_temp_new();
+    dest = tcg_temp_new();
+    tcg_gen_andi_tl(hi, src, 0xf0);
+    tcg_gen_shli_tl(hi, hi, 4);
+    tcg_gen_andi_tl(dest, src, 0x0f);
+    tcg_gen_or_tl(dest, dest, hi);
+    tcg_gen_addi_tl(dest, dest, adj);
+
+    if (insn & 8) {
+        gen_ea_mode(env, s, 4, REG(insn, 9), OS_BYTE, dest, NULL,
+                    EA_STORE, IS_USER(s));
+        tcg_gen_shri_tl(hi, dest, 8);
+        gen_ea_mode(env, s, 4, REG(insn, 9), OS_BYTE, hi, NULL,
+                    EA_STORE, IS_USER(s));
+    } else {
+        gen_partset_reg(OS_WORD, DREG(insn, 9), dest);
+    }
+}
+
 DISAS_INSN(nbcd)
 {
     TCGv src, dest;
@@ -6255,6 +6329,13 @@ void register_m68k_insns (CPUM68KState *env)
     BASE(divw,      80c0, f0c0);
     INSN(sbcd_reg,  8100, f1f8, M68K);
     INSN(sbcd_mem,  8108, f1f8, M68K);
+    /*
+     * PACK and UNPK came with the bit-field instructions in the MC68020
+     * and are on every later 68k, so they share that gate.  They take the
+     * OR.W and OR.L Dn,<ea> words whose EA is Dn or An, which OR rejects.
+     */
+    INSN(pack,      8140, f1f0, BITFIELD);
+    INSN(unpk,      8180, f1f0, BITFIELD);
     BASE(addsub,    9000, f000);
     INSN(undef,     90c0, f0c0, CF_ISA_A);
     INSN(subx_reg,  9180, f1f8, CF_ISA_A);
