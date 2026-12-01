@@ -8,7 +8,7 @@
 M68K_SYSTEM_SRC = $(SRC_PATH)/tests/tcg/m68k/system
 VPATH += $(M68K_SYSTEM_SRC)
 
-TESTS += stop-mask divs-overflow fpsr-trap fpsr-layout fp-aexc fcmp-nan fp-bsun fp-range-control fp-encodings
+TESTS += stop-mask divs-overflow fpsr-trap fpsr-layout fp-aexc fcmp-nan fp-bsun fp-range-control fp-encodings shift-mem
 
 # STOP and the interrupt mask: only an interrupt above the mask ends a
 # STOP.  The goldfish RTC raises level 6 on the virt machine.
@@ -104,3 +104,14 @@ fp-encodings: fp-encodings.S
 run-fp-encodings: fp-encodings
 	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
 		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)
+
+# A memory shift takes its type from bits 10-9, and ASL sets V.
+shift-mem: shift-mem.S
+	$(CC) $(EXTRA_CFLAGS) -m68040 -nostdlib \
+		-Wl,-m,m68kelf,-e,_start,-Ttext,0x1000,-Tbss,0x9000 $< -o $@
+
+run-shift-mem: shift-mem
+	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
+		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68040)
+	$(call run-test,$<,$(PYTHON) $(SRC_PATH)/tests/tcg/m68k/system/haltcheck.py \
+		--qemu "$(QEMU)" --kernel $< --machine virt --cpu m68060)

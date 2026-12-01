@@ -3543,7 +3543,12 @@ DISAS_INSN(shift_reg)
 
 DISAS_INSN(shift_mem)
 {
-    int logical = insn & 8;
+    /*
+     * 1110 0tt d 11 <ea>: the type is bits 10-9 (00 arithmetic, 01
+     * logical; this handler gets those two).  Bit 3 is the low bit of the
+     * EA mode, so an ASR.W (An)+ is not a logical shift.
+     */
+    int logical = insn & 0x200;
     int left = insn & 0x100;
     TCGv src;
     TCGv addr;
@@ -3557,11 +3562,16 @@ DISAS_INSN(shift_mem)
         /*
          * Note that ColdFire always clears V,
          * while M68000 sets if the most significant bit is changed at
-         * any time during the shift operation
+         * any time during the shift operation: for one bit, the new
+         * bit 15 differs from the old.  Compare the word results sign
+         * extended, so the sign of V is that difference.
          */
         if (!logical && m68k_feature(s->env, M68K_FEATURE_M68K)) {
+            TCGv res = tcg_temp_new();
+
             src = gen_extend(s, src, OS_WORD, 1);
-            tcg_gen_xor_i32(QREG_CC_V, QREG_CC_N, src);
+            gen_ext(res, QREG_CC_N, OS_WORD, 1);
+            tcg_gen_xor_i32(QREG_CC_V, res, src);
         }
     } else {
         tcg_gen_mov_i32(QREG_CC_C, src);
